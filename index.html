@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vint 1-4 英単語</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 { color: #2c3e50; }
+        
+        .screen { display: none; }
+        .active { display: block; }
+
+        .btn {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px;
+            transition: background-color 0.2s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .btn:hover { background-color: #2980b9; }
+        .btn-relaxed { background-color: #27ae60; }
+        .btn-relaxed:hover { background-color: #2ecc71; }
+
+        #status-bar {
+            display: flex;
+            justify-content: space-between;
+            max-width: 600px;
+            margin: 0 auto 10px auto;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        
+        #progress-bar {
+            max-width: 600px;
+            margin: 0 auto 20px auto;
+            font-size: 14px;
+            color: #7f8c8d;
+            text-align: right;
+        }
+
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            max-width: 600px;
+            margin: 0 auto;
+            perspective: 1000px;
+        }
+
+        .card {
+            background-color: transparent;
+            height: 100px;
+            cursor: pointer;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.5s;
+        }
+        .card.flipped { transform: rotateY(180deg); }
+        .card.matched { opacity: 0; cursor: default; }
+
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            font-size: 16px;
+            font-weight: bold;
+            padding: 5px;
+            box-sizing: border-box;
+            word-break: break-word;
+        }
+        
+        .card-front {
+            background-color: #34495e;
+            color: white;
+            font-size: 24px;
+        }
+        
+        .card-back {
+            background-color: white;
+            color: #2c3e50;
+            transform: rotateY(180deg);
+        }
+        
+        /* 言語ごとの枠線の色分け */
+        .card-back.en { border: 3px solid #e74c3c; } /* 英語は赤枠 */
+        .card-back.ja { border: 3px solid #3498db; } /* 日本語は青枠 */
+
+        @media (max-width: 480px) {
+            .card { height: 80px; font-size: 13px; }
+            .card-back { font-size: 13px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen" class="screen active">
+        <h1>Vint 1-4 英単語</h1>
+        <p>カードをめくって英語と日本語の正しいペアを見つけよう！</p>
+        <p style="font-size: 14px; color: #7f8c8d;">全92単語収録 / 出尽くすまでかぶりなし</p>
+        <button class="btn" onclick="startGame('timeattack')">タイムアタック (60秒)</button>
+        <br>
+        <button class="btn btn-relaxed" onclick="startGame('relaxed')">じっくりモード (時間制限なし)</button>
+    </div>
+
+    <div id="game-screen" class="screen">
+        <div id="status-bar">
+            <div id="time-display">Time: 00:00</div>
+            <div id="score-display">Pairs: 0 / 8</div>
+        </div>
+        <div id="progress-bar" id="remaining-display">残り単語キュー: 取得中...</div>
+        <div id="game-board"></div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <h1 id="result-title">クリア！</h1>
+        <p id="result-message"></p>
+        <button class="btn" onclick="showStartScreen()">次へ進む</button>
+    </div>
+
+    <script>
+        // 中2基礎を除外した92語の厳選リスト
+        const masterWordList = [
+            { en: "absent", ja: "欠席して" }, { en: "accident", ja: "事故" }, { en: "advice", ja: "助言" }, 
+            { en: "although", ja: "〜だけれども" }, { en: "appearance", ja: "外見" }, { en: "attend", ja: "出席する" },
+            { en: "character", ja: "性格・特徴" }, { en: "choice", ja: "選択" }, { en: "client", ja: "依頼人" }, 
+            { en: "communicate", ja: "意思疎通する" }, { en: "concentrate", ja: "集中する" }, { en: "conclusion", ja: "結論" }, 
+            { en: "contrary", ja: "反対の" }, { en: "decline", ja: "断る・減少する" }, { en: "defense", ja: "防衛" }, 
+            { en: "defensive", ja: "防衛的な" }, { en: "destruction", ja: "破壊" }, { en: "directly", ja: "直接に" }, 
+            { en: "disappointed", ja: "がっかりした" }, { en: "document", ja: "書類" }, { en: "election", ja: "選挙" }, 
+            { en: "employee", ja: "従業員" }, { en: "essential", ja: "不可欠な" }, { en: "expect", ja: "予期する" },
+            { en: "fact", ja: "事実" }, { en: "fail", ja: "失敗する" }, { en: "fellow", ja: "仲間" }, 
+            { en: "finally", ja: "ついに" }, { en: "forecast", ja: "予報" }, { en: "fortunately", ja: "幸運にも" }, 
+            { en: "forward", ja: "前へ" }, { en: "freeway", ja: "高速道路" }, { en: "general", ja: "一般的な" }, 
+            { en: "government", ja: "政府" }, { en: "guilty", ja: "有罪の" }, { en: "happen", ja: "起こる" }, 
+            { en: "happiness", ja: "幸福" }, { en: "health", ja: "健康" }, { en: "humankind", ja: "人類" },
+            { en: "inconvenient", ja: "不便な" }, { en: "inevitable", ja: "避けられない" }, { en: "information", ja: "情報" }, 
+            { en: "instead", ja: "代わりに" }, { en: "intend", ja: "意図する" }, { en: "lately", ja: "最近" }, 
+            { en: "local", ja: "地元の" }, { en: "merge", ja: "合併する" }, { en: "mistake", ja: "間違い" }, 
+            { en: "musical", ja: "音楽の" }, { en: "nearly", ja: "ほとんど" }, { en: "neighborhood", ja: "近所" }, 
+            { en: "nuclear", ja: "核の" }, { en: "occur", ja: "起こる" }, { en: "offer", ja: "提供する" }, 
+            { en: "otherwise", ja: "さもなければ" }, { en: "ought to", ja: "〜すべきである" }, { en: "owner", ja: "所有者" },
+            { en: "patient", ja: "忍耐強い" }, { en: "perfect", ja: "完璧な" }, { en: "personal", ja: "個人的な" }, 
+            { en: "popular", ja: "人気のある" }, { en: "position", ja: "位置・立場" }, { en: "possible", ja: "可能な" }, 
+            { en: "postpone", ja: "延期する" }, { en: "presidential", ja: "大統領の" }, { en: "prevent", ja: "防ぐ" }, 
+            { en: "pride", ja: "誇り" }, { en: "professor", ja: "教授" }, { en: "public", ja: "公の" },
+            { en: "realize", ja: "悟る" }, { en: "reason", ja: "理由" }, { en: "regard", ja: "みなす" }, 
+            { en: "regrettable", ja: "残念な" }, { en: "remain", ja: "残る" }, { en: "report", ja: "報告する" },
+            { en: "schedule", ja: "予定" }, { en: "selection", ja: "選択" }, { en: "sentence", ja: "文" }, 
+            { en: "separate", ja: "分ける" }, { en: "service", ja: "サービス" }, { en: "several", ja: "いくつかの" }, 
+            { en: "source", ja: "源" }, { en: "special", ja: "特別な" }, { en: "support", ja: "支持する" }, 
+            { en: "survive", ja: "生き残る" }, { en: "system", ja: "制度" }, { en: "talent", ja: "才能" }, 
+            { en: "technical", ja: "技術的な" }, { en: "therefore", ja: "それゆえに" }, { en: "totally", ja: "完全に" }, 
+            { en: "traffic", ja: "交通" }, { en: "trust", ja: "信頼する" }, { en: "truth", ja: "真実" }, 
+            { en: "waste", ja: "浪費する" }, { en: "whole", ja: "全体の" }
+        ];
+
+        // キュー（待機列）の初期化
+        let wordQueue = [];
+        
+        function shuffleQueue() {
+            wordQueue = [...masterWordList].sort(() => 0.5 - Math.random());
+        }
+
+        let currentMode = '';
+        let timerInterval;
+        let timeCount = 0;
+        let matchedPairs = 0;
+        const totalPairs = 8; 
+        let flippedCards = [];
+        let lockBoard = false;
+
+        function showStartScreen() {
+            document.getElementById('result-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('start-screen').classList.add('active');
+            clearInterval(timerInterval);
+        }
+
+        function startGame(mode) {
+            currentMode = mode;
+            matchedPairs = 0;
+            flippedCards = [];
+            lockBoard = false;
+            timeCount = (mode === 'timeattack') ? 60 : 0;
+            
+            document.getElementById('start-screen').classList.remove('active');
+            document.getElementById('result-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            
+            setupBoard();
+            updateStatusDisplay();
+            
+            clearInterval(timerInterval);
+            timerInterval = setInterval(updateTimer, 1000);
+        }
+
+        function updateTimer() {
+            if (currentMode === 'timeattack') {
+                timeCount--;
+                if (timeCount <= 0) {
+                    clearInterval(timerInterval);
+                    gameOver();
+                }
+            } else {
+                timeCount++;
+            }
+            updateStatusDisplay();
+        }
+
+        function updateStatusDisplay() {
+            let min = Math.floor(Math.abs(timeCount) / 60).toString().padStart(2, '0');
+            let sec = (Math.abs(timeCount) % 60).toString().padStart(2, '0');
+            document.getElementById('time-display').innerText = `Time: ${min}:${sec}`;
+            document.getElementById('score-display').innerText = `Pairs: ${matchedPairs} / ${totalPairs}`;
+            document.getElementById('progress-bar').innerText = `未出題の残り単語: ${wordQueue.length} 語`;
+        }
+
+        function setupBoard() {
+            const board = document.getElementById('game-board');
+            board.innerHTML = '';
+
+            // キューに単語が足りない場合は補充する
+            if (wordQueue.length < totalPairs) {
+                shuffleQueue(); 
+            }
+
+            // キューの先頭から8ペア取り出す
+            let selectedPairs = wordQueue.splice(0, totalPairs);
+
+            let cardsData = [];
+            selectedPairs.forEach((pair, index) => {
+                cardsData.push({ id: index, text: pair.en, type: 'en' });
+                cardsData.push({ id: index, text: pair.ja, type: 'ja' });
+            });
+
+            cardsData.sort(() => 0.5 - Math.random());
+
+            cardsData.forEach(data => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                card.dataset.id = data.id;
+
+                const cardFront = document.createElement('div');
+                cardFront.classList.add('card-front');
+                cardFront.innerText = '?';
+
+                const cardBack = document.createElement('div');
+                cardBack.classList.add('card-back');
+                cardBack.classList.add(data.type); // 言語判定用のクラス追加
+                cardBack.innerText = data.text; 
+
+                card.appendChild(cardFront);
+                card.appendChild(cardBack);
+                
+                card.addEventListener('click', () => flipCard(card));
+                board.appendChild(card);
+            });
+        }
+
+        function flipCard(card) {
+            if (lockBoard) return;
+            if (card === flippedCards[0]) return;
+            if (card.classList.contains('matched')) return;
+
+            card.classList.add('flipped');
+            flippedCards.push(card);
+
+            if (flippedCards.length === 2) {
+                checkForMatch();
+            }
+        }
+
+        function checkForMatch() {
+            let isMatch = flippedCards[0].dataset.id === flippedCards[1].dataset.id;
+
+            if (isMatch) {
+                disableCards();
+            } else {
+                unflipCards();
+            }
+        }
+
+        function disableCards() {
+            flippedCards[0].classList.add('matched');
+            flippedCards[1].classList.add('matched');
+            
+            setTimeout(() => {
+                flippedCards[0].style.visibility = 'hidden';
+                flippedCards[1].style.visibility = 'hidden';
+                flippedCards = [];
+                matchedPairs++;
+                updateStatusDisplay();
+
+                if (matchedPairs === totalPairs) {
+                    clearInterval(timerInterval);
+                    setTimeout(gameClear, 500);
+                }
+            }, 800);
+        }
+
+        function unflipCards() {
+            lockBoard = true;
+            setTimeout(() => {
+                flippedCards[0].classList.remove('flipped');
+                flippedCards[1].classList.remove('flipped');
+                flippedCards = [];
+                lockBoard = false;
+            }, 1200); 
+        }
+
+        function gameClear() {
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('result-screen').classList.add('active');
+            document.getElementById('result-title').innerText = "見事クリア！";
+            document.getElementById('result-title').style.color = "#27ae60";
+            
+            if (currentMode === 'timeattack') {
+                document.getElementById('result-message').innerText = `残り時間 ${timeCount}秒 で全問正解しました！\n（未出題: 残り ${wordQueue.length}語）`;
+            } else {
+                document.getElementById('result-message').innerText = `クリアタイム: ${timeCount}秒\n（未出題: 残り ${wordQueue.length}語）`;
+            }
+        }
+
+        function gameOver() {
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('result-screen').classList.add('active');
+            document.getElementById('result-title').innerText = "タイムアップ...";
+            document.getElementById('result-title').style.color = "#e74c3c";
+            document.getElementById('result-message').innerText = `見つけたペア: ${matchedPairs}組`;
+            
+            // 失敗した場合は出題したペアをキューの最後に戻すなどの処理も可能ですが、今回はシンプルに破棄します
+        }
+
+        // 初回のみキューを生成
+        shuffleQueue();
+
+    </script>
+</body>
+</html>
